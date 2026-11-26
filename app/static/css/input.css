@@ -1,0 +1,27 @@
+@import "tailwindcss";
+@source "../../templates";
+@source "../js";
+
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/inter.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme {
+  --color-ink: #121212;
+  --color-mute: #9b9b96;
+  --color-paper: #fbfbf9;
+  --color-carmine: #a3142e;
+  --color-line: #d6d5cf;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer components {
+  .link { @apply transition-colors duration-300 hover:text-carmine focus-visible:text-carmine outline-none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

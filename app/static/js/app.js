@@ -95,10 +95,10 @@
     if (!pick) {   // contour d'abord : faces arrière gonflées, en encre
       gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.uniform1i(uHull, 1);
       gl.uniform1f(uPx, Math.max(0.8, h / 1000));
-      for (const m of meshes) one(m, sel.length && !sel.includes(m) ? 1 : 0);
+      for (const m of meshes) if (shown(m)) one(m, sel.length && !sel.includes(m) ? 1 : 0);
       gl.disable(gl.CULL_FACE); gl.uniform1i(uHull, 0);
     }
-    for (const m of meshes) if (!sel.includes(m)) one(m, pick ? 4 : sel.length ? 1 : 0);
+    for (const m of meshes) if (!sel.includes(m) && shown(m)) one(m, pick ? 4 : sel.length ? 1 : 0);
     if (pick) { for (const m of sel) one(m, 5); return; }
     if (!sel.length) return;
     gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -139,6 +139,17 @@
     const from = { ...cam, t: [...cam.t] }, daz = Math.atan2(Math.sin(to.az - cam.az), Math.cos(to.az - cam.az));
     anim = { from, to, daz, t0: performance.now() };
   }
+
+  // Couches os / muscles (bascules de l'interface, mémorisées) ; la sélection reste toujours visible.
+  const layers = { os: localStorage.getItem("ana-os") !== "0", muscle: localStorage.getItem("ana-muscle") !== "0" };
+  const shown = m => layers[m.layer] || sel.includes(m);
+  const syncLayers = () => document.querySelectorAll("[data-layer]").forEach(b => b.setAttribute("aria-pressed", layers[b.dataset.layer]));
+  document.querySelectorAll("[data-layer]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.layer; layers[k] = !layers[k]; localStorage.setItem("ana-" + k, layers[k] ? "1" : "0");
+    syncLayers(); dirty = true;
+  }));
+  syncLayers();
+  document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => document.getElementById(b.dataset.open).showModal()));
 
   function select(keys, text) {
     sel = keys.map(k => byKey.get(k)).filter(Boolean);
@@ -234,7 +245,7 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, vb);
       attr(0, A.POSITION, 3, gl.SHORT, false); attr(1, A.NORMAL, 3, gl.BYTE, true); attr(2, A.COLOR_0, 4, gl.UNSIGNED_BYTE, true);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-      const m = { key: n.extras.name, kind: { bone: 1, cartilage: 2, tooth: 3, eye: 3 }[n.extras.tissue] ?? 0, vao, count: ia.count, io: g.bufferViews[ia.bufferView].byteOffset + (ia.byteOffset || 0),
+      const m = { key: n.extras.name, layer: n.extras.layer === "skeleton" ? "os" : "muscle", kind: { bone: 1, cartilage: 2, tooth: 3, eye: 3 }[n.extras.tissue] ?? 0, vao, count: ia.count, io: g.bufferViews[ia.bufferView].byteOffset + (ia.byteOffset || 0),
                   lo: pa.min.map(x => x * 1e-4), hi: pa.max.map(x => x * 1e-4) };
       meshes.push(m); byKey.set(m.key, m);
     }

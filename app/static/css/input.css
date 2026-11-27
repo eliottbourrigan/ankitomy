@@ -19,6 +19,14 @@
 }
 
 @layer components {
+  /* bouton icône : bascule (aria-pressed) ou action */
+  .tool { @apply grid place-items-center size-11 shrink-0 bg-paper/95 border border-line text-mute/70 transition-colors
+                 hover:text-ink focus-visible:border-carmine outline-none cursor-pointer; }
+  .tool[aria-pressed="true"] { @apply text-carmine border-carmine/60 bg-carmine/5; }
+  .tool:not([aria-pressed]) { @apply text-ink; }
+  .menu { @apply fixed m-0 inset-auto top-[68px] right-3 w-44 bg-paper border border-line py-1; }
+  .modal { @apply m-auto w-[min(380px,calc(100vw-32px))] max-h-[calc(100svh-32px)] overflow-auto p-6 bg-paper text-ink border border-carmine; }
+  .modal::backdrop { background: color-mix(in oklab, var(--color-paper) 55%, transparent); backdrop-filter: blur(2px); }
   .link { @apply transition-colors duration-300 hover:text-carmine focus-visible:text-carmine outline-none; }
 }
 

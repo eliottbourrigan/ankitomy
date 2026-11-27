@@ -7,6 +7,8 @@ def test_page(client):
     assert 'id="ana-canvas"' in r.text and 'hx-get="/recherche"' in r.text
     assert "/static/anatomie/ecorche.glb?v=" in r.text and "/static/vendor/htmx.min.js?v=" in r.text
     assert "CC BY-SA 4.0" in r.text
+    for marker in ('data-layer="os"', 'data-layer="muscle"', 'popovertarget="ana-menu"', 'id="ana-settings"', 'id="ana-about"'):
+        assert marker in r.text
 
 
 def test_toutes_les_structures_ont_un_nom_francais():

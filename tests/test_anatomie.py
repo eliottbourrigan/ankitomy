@@ -7,7 +7,8 @@ def test_page(client):
     assert 'id="ana-canvas"' in r.text and 'hx-get="/recherche"' in r.text
     assert "/static/anatomie/ecorche.glb?v=" in r.text and "/static/vendor/htmx.min.js?v=" in r.text
     assert "CC BY-SA 4.0" in r.text
-    for marker in ('data-layer="os"', 'data-layer="muscle"', 'popovertarget="ana-menu"', 'id="ana-settings"', 'id="ana-about"'):
+    for marker in ('data-layer="os"', 'data-layer="muscle"', 'popovertarget="ana-menu"', 'id="ana-settings"', 'id="ana-about"',
+                   'data-mode="learn"', 'data-mode="free"', 'id="ana-card"', 'id="ana-reveal"', 'data-grade="2"'):
         assert marker in r.text
 
 
@@ -58,3 +59,12 @@ def test_route_fiche(client):
     assert "https://fr.wikipedia.org/wiki/" in r.text
     assert "Rôle" in client.get("/fiche", params={"key": "Left femur"}).text
     assert client.get("/fiche", params={"key": "nope"}).status_code == 404
+
+
+def test_cartes_du_plus_gros_au_plus_petit(client):
+    cards = anatomie.cards()
+    assert len(cards) == len({s["base"] for s in anatomie.structures()})
+    assert cards[0]["keys"] == ["Left external oblique", "Right external oblique"]
+    assert cards[-1]["q"] == "Quel est cet os ?" and all(c["name"] and c["keys"] for c in cards)
+    html = client.get("/").text
+    assert 'id="ana-cards" type="application/json"' in html and "Oblique externe" in html

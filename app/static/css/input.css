@@ -24,7 +24,10 @@
                  hover:text-ink focus-visible:border-carmine outline-none cursor-pointer; }
   .tool[aria-pressed="true"] { @apply text-carmine border-carmine/60 bg-carmine/5; }
   .tool:not([aria-pressed]) { @apply text-ink; }
-  .menu { @apply fixed m-0 inset-auto top-[68px] right-3 w-44 bg-paper border border-line py-1; }
+  .menu { @apply fixed m-0 inset-auto top-[64px] left-3 md:top-[76px] md:left-5 w-48 bg-paper border border-line py-1; }
+  .menu-item { @apply transition-colors duration-300 hover:text-carmine focus-visible:text-carmine outline-none flex items-center justify-between w-full px-4 h-11 text-left; }
+  .menu-item[aria-current="true"]::after { content: ""; @apply size-1.5 rounded-full bg-carmine; }
+  .grade { @apply h-12 font-medium transition-colors duration-300 hover:text-carmine focus-visible:text-carmine outline-none; }
   .modal { @apply m-auto w-[min(380px,calc(100vw-32px))] max-h-[calc(100svh-32px)] overflow-auto p-6 bg-paper text-ink border border-carmine; }
   .modal::backdrop { background: color-mix(in oklab, var(--color-paper) 55%, transparent); backdrop-filter: blur(2px); }
   .link { @apply transition-colors duration-300 hover:text-carmine focus-visible:text-carmine outline-none; }

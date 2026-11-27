@@ -79,8 +79,10 @@
     const P = persp(FOV, aspect, Math.max(0.01, c.d * 0.02), c.d + 4); P[9] = -shift;
     return mul(P, look(eyeOf(c), c.t));
   };
-  const shiftOf = () => bar.classList.contains("hidden") || innerWidth >= 768 ? 0
-    : Math.min(0.9, (canvas.clientHeight - bar.getBoundingClientRect().top) / canvas.clientHeight);
+  const shiftOf = () => {
+    const panel = [bar, document.getElementById("ana-card")].find(p => !p.classList.contains("hidden"));
+    return !panel || innerWidth >= 768 ? 0 : Math.min(0.9, (canvas.clientHeight - panel.getBoundingClientRect().top) / canvas.clientHeight);
+  };
 
   let meshes = [], byKey = new Map(), sel = [], dirty = true, anim = null;
 
@@ -151,20 +153,92 @@
   syncLayers();
   document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => document.getElementById(b.dataset.open).showModal()));
 
-  function select(keys, text) {
+  // Met une ou plusieurs structures en surbrillance et y amène la caméra.
+  function focus(keys) {
     sel = keys.map(k => byKey.get(k)).filter(Boolean);
     if (!sel.length) return;
     const lo = [0, 1, 2].map(i => Math.min(...sel.map(m => m.lo[i]))), hi = [0, 1, 2].map(i => Math.max(...sel.map(m => m.hi[i])));
     const t = lo.map((x, i) => (x + hi[i]) / 2), r = Math.hypot(...sub(hi, lo)) / 2;
     const a = canvas.clientWidth / canvas.clientHeight, fit = Math.sin(FOV / 2) * Math.min(1, a);
-    const d = Math.max(0.8, (r / fit) * 1.3);
-    label.textContent = text; bar.classList.replace("hidden", "flex");
-    htmx.ajax("GET", "/fiche?key=" + encodeURIComponent(keys[0]), { target: "#ana-fiche", swap: "innerHTML" }).then(() => { dirty = true; });
-    fly(bestView(t, d)); dirty = true;
+    fly(bestView(t, Math.max(0.8, (r / fit) * 1.3))); dirty = true;
+  }
+  const fiche = (key, target) => htmx.ajax("GET", "/fiche?key=" + encodeURIComponent(key), { target, swap: "innerHTML" }).then(() => { dirty = true; });
+  const show = (el, on, display = "flex") => { el.classList.toggle("hidden", !on); el.classList.toggle(display, on); };
+
+  // --- mode libre : recherche puis fiche ---
+  function select(keys, text) {
+    label.textContent = text; show(bar, true);
+    fiche(keys[0], "#ana-fiche");
+    focus(keys);
   }
   function clear() {
-    sel = []; bar.classList.replace("flex", "hidden"); document.getElementById("ana-fiche").replaceChildren(); fly(home()); dirty = true;
+    sel = []; show(bar, false); document.getElementById("ana-fiche").replaceChildren(); fly(home()); dirty = true;
   }
+
+  // --- apprendre : cartes à répétition espacée (boîtes de Leitner), progression dans localStorage ---
+  // Le jeu commence par les 5 plus grosses structures ; quand toutes sont connues (boîte ≥ 2), les 5 suivantes s'ajoutent.
+  const CARDS = JSON.parse(document.getElementById("ana-cards").textContent);
+  const MIN = 60e3, DAY = 864e5, STEP = [0, MIN, 10 * MIN, DAY, 3 * DAY, 7 * DAY, 21 * DAY, 60 * DAY];
+  const card = document.getElementById("ana-card"), question = document.getElementById("ana-question");
+  const answer = document.getElementById("ana-answer"), reveal = document.getElementById("ana-reveal");
+  const grades = [...card.querySelectorAll("[data-grade]")], cardFiche = document.getElementById("ana-card-fiche");
+  const fresh = () => ({ n: 5, c: {} });
+  let srs = (() => { try { return JSON.parse(localStorage.getItem("ana-srs")) || fresh(); } catch { return fresh(); } })();
+  let cur = null;
+  const save = () => localStorage.setItem("ana-srs", JSON.stringify(srs));
+  const state = c => srs.c[c.id] || { box: 0, due: 0 };
+  const known = c => state(c).box >= 2;
+  function next() {
+    while (srs.n < CARDS.length && CARDS.slice(0, srs.n).every(known)) srs.n = Math.min(CARDS.length, srs.n + 5);
+    const pool = CARDS.slice(0, srs.n), now = Date.now(), others = pool.filter(c => c !== cur);
+    const due = others.filter(c => state(c).due <= now);
+    const from = due.length ? due : others.length ? others : pool;   // rien d'échu : on prend le plus proche
+    return from.reduce((a, c) => (state(c).due < state(a).due ? c : a));
+  }
+  function ask() {
+    cur = next(); save();
+    document.getElementById("ana-known").textContent = CARDS.filter(known).length;
+    question.textContent = cur.q; answer.textContent = cur.name; answer.classList.add("hidden");
+    cardFiche.replaceChildren(); reveal.classList.remove("hidden"); grades.forEach(b => b.classList.add("hidden"));
+    show(card, true); focus(cur.keys);
+  }
+  function showAnswer() {
+    if (!cur || reveal.classList.contains("hidden")) return;
+    answer.classList.remove("hidden"); reveal.classList.add("hidden"); grades.forEach(b => b.classList.remove("hidden"));
+    fiche(cur.keys[0], "#ana-card-fiche");
+  }
+  function grade(g) {   // 0 pas du tout, 1 pas bien, 2 bien
+    if (!cur || !reveal.classList.contains("hidden")) return;
+    const box = [0, Math.max(1, state(cur).box - 1), state(cur).box + 1][g];
+    srs.c[cur.id] = { box: Math.min(box, STEP.length - 1), due: Date.now() + STEP[Math.min(box, STEP.length - 1)] };
+    ask();
+  }
+  reveal.addEventListener("click", showAnswer);
+  grades.forEach(b => b.addEventListener("click", () => grade(+b.dataset.grade)));
+  addEventListener("keydown", e => {
+    if (mode !== "learn" || e.target.closest("input, dialog")) return;
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); showAnswer(); }
+    if (["1", "2", "3"].includes(e.key)) grade(+e.key - 1);
+  });
+  document.getElementById("ana-reset").addEventListener("click", () => {
+    if (!confirm("Effacer toute ta progression ?")) return;
+    srs = fresh(); cur = null; save();
+    if (mode === "learn" && meshes.length) ask();
+  });
+
+  // --- modes ---
+  let mode = localStorage.getItem("ana-mode") === "free" ? "free" : "learn";
+  function setMode(m) {
+    mode = m; localStorage.setItem("ana-mode", m);
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-current", b.dataset.mode === m));
+    show(document.getElementById("ana-free"), m === "free", "block");
+    show(document.getElementById("ana-progress"), m === "learn");
+    show(bar, false); show(card, false); sel = []; dirty = true;
+    if (!meshes.length) return;   // le modèle n'est pas encore chargé : load() rappellera setMode
+    if (m === "learn") ask(); else fly(home());
+  }
+  document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  setMode(mode);
 
   // --- interactions ---
   const pts = new Map(); let pinch = 0;
@@ -254,7 +328,7 @@
   }
 
   load(root.dataset.model).then(() => {
-    status.remove(); Object.assign(cam, home()); dirty = true;
+    status.remove(); Object.assign(cam, home()); dirty = true; setMode(mode);
   }).catch(() => fail("Impossible de charger le modèle. Recharge la page."));
   requestAnimationFrame(frame);
 })();

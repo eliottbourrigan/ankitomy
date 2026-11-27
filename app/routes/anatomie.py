@@ -8,7 +8,7 @@ router = APIRouter()
 
 @router.get("/")
 def page(request: Request):
-    return render(request, "index.html")
+    return render(request, "index.html", cards=anatomie.cards())
 
 
 @router.get("/recherche")

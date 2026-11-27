@@ -242,3 +242,18 @@ def search(q: str, limit: int = 40) -> list[dict]:
     nat = lambda t: re.sub(r"\d+", lambda m: m[0].zfill(3), fold(t))
     hits.sort(key=lambda s: (not fold(s["fr"]).startswith(words[0]), nat(s["fr"]), s["side"] != "gauche"))
     return hits[:limit]
+
+
+QUESTION = {"os": "Quel est cet os ?", "muscle": "Quel est ce muscle ?", "tendon": "Quel est ce tendon ?",
+            "cartilage": "Quel est ce cartilage ?", "dent": "Quelle est cette dent ?"}
+
+
+@cache
+def cards() -> list[dict]:
+    """Cartes d'apprentissage, du plus gros au plus petit : une par structure (gauche et droite ensemble)."""
+    out = {}
+    for s in sorted(structures(), key=lambda s: s["rank"]):
+        c = out.setdefault(s["base"], {"id": s["base"], "name": s["fr"].replace(" (2e partie)", ""),
+                                       "q": QUESTION.get(s["kind"], "Quelle est cette structure ?"), "keys": []})
+        c["keys"].append(s["key"])
+    return list(out.values())

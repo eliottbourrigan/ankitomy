@@ -17,40 +17,57 @@
 <main id="anatomie" class="fixed inset-0 overflow-hidden" data-model="{{ static('anatomie/ecorche.glb') }}">
   <canvas id="ana-canvas" class="absolute inset-0 size-full touch-none cursor-grab active:cursor-grabbing"></canvas>
 
-  <div class="absolute inset-x-0 top-0 p-3 md:p-5 md:right-auto md:w-[420px] flex items-start gap-2">
-    <div class="min-w-0 flex-1 bg-paper/95 border border-line focus-within:border-carmine transition-colors">
+  <script id="ana-cards" type="application/json">{{ cards | tojson }}</script>
+
+  <div class="absolute inset-x-0 top-0 p-3 md:p-5 md:right-auto md:w-[460px] flex items-start gap-1">
+    <button type="button" class="link grid place-items-center size-12 shrink-0 -ml-1 rounded-full bg-paper/70" popovertarget="ana-menu" aria-label="Menu">{{ icon("menu") }}</button>
+    {# mode libre : recherche #}
+    <div id="ana-free" class="hidden min-w-0 flex-1 bg-paper/95 border border-line focus-within:border-carmine transition-colors">
       <input id="ana-q" name="q" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search"
              placeholder="Os, muscle, tendon…" aria-label="Rechercher une structure"
              class="w-full bg-transparent px-4 h-12 text-[16px] md:text-[13px] outline-none placeholder:text-mute"
              hx-get="/recherche" hx-trigger="input changed delay:200ms, search" hx-target="#ana-results">
       <div id="ana-results" class="max-h-[50svh] overflow-y-auto border-t border-line [&:not(:has(*))]:hidden"></div>
     </div>
-    <button type="button" class="tool size-12 md:hidden" popovertarget="ana-menu" aria-label="Menu">{{ icon("menu") }}</button>
+    {# apprendre : progression #}
+    <p id="ana-progress" class="hidden h-9 mt-1.5 px-3 items-center gap-1.5 bg-paper/90 text-mute"><span class="text-ink font-medium">Apprendre</span> · <span id="ana-known">0</span> connues sur {{ cards | length }}</p>
   </div>
 
-  {# mobile : menu → À propos / Paramètres #}
   <div id="ana-menu" popover class="menu">
-    <button type="button" class="link w-full px-4 h-11 text-left" data-open="ana-settings" popovertarget="ana-menu" popovertargetaction="hide">Paramètres</button>
-    <button type="button" class="link w-full px-4 h-11 text-left border-t border-line" data-open="ana-about" popovertarget="ana-menu" popovertargetaction="hide">À propos</button>
+    <button type="button" class="menu-item" data-mode="learn" popovertarget="ana-menu" popovertargetaction="hide">Apprendre</button>
+    <button type="button" class="menu-item" data-mode="free" popovertarget="ana-menu" popovertargetaction="hide">Mode libre</button>
+    <button type="button" class="menu-item border-t border-line" data-open="ana-settings" popovertarget="ana-menu" popovertargetaction="hide">Paramètres</button>
+    <button type="button" class="menu-item" data-open="ana-about" popovertarget="ana-menu" popovertargetaction="hide">À propos</button>
   </div>
 
-  {# ordinateur : bascules directes #}
-  <div class="absolute top-5 right-5 hidden md:flex gap-2">
-    {{ layer_toggle("os", "Afficher les os") }}
-    {{ layer_toggle("muscle", "Afficher les muscles") }}
-    <button type="button" class="tool" data-open="ana-about" aria-label="À propos" title="À propos">{{ icon("info") }}</button>
+  {# apprendre : la carte #}
+  <div id="ana-card" class="absolute inset-x-3 bottom-3 md:inset-x-auto md:left-5 md:bottom-12 md:w-[420px] hidden flex-col bg-paper/95 border border-carmine">
+    <div class="px-4 pt-3.5 pb-3">
+      <p id="ana-question" class="font-medium"></p>
+      <p id="ana-answer" class="hidden mt-1 text-[15px] text-carmine font-medium"></p>
+    </div>
+    <div id="ana-card-fiche" class="max-h-[30svh] md:max-h-[40svh] overflow-y-auto px-4 [&:not(:has(*))]:hidden"></div>
+    <div class="grid grid-cols-3 border-t border-line">
+      <button id="ana-reveal" type="button" class="col-span-3 h-12 link font-medium">Montrer la réponse</button>
+      <button type="button" class="grade hidden" data-grade="0">Pas du tout</button>
+      <button type="button" class="grade hidden border-x border-line" data-grade="1">Pas bien</button>
+      <button type="button" class="grade hidden" data-grade="2">Bien</button>
+    </div>
   </div>
 
   <dialog id="ana-settings" class="modal" closedby="any">
     <div class="flex items-center justify-between mb-4"><h2 class="font-medium">Paramètres</h2><form method="dialog"><button class="link size-8 -mr-2 text-[18px] leading-none" aria-label="Fermer">×</button></form></div>
     <div class="flex items-center justify-between py-2"><span class="flex items-center gap-3">{{ icon("os") }} Os</span>{{ layer_toggle("os", "Afficher les os") }}</div>
     <div class="flex items-center justify-between py-2 border-t border-line"><span class="flex items-center gap-3">{{ icon("muscle") }} Muscles et tendons</span>{{ layer_toggle("muscle", "Afficher les muscles") }}</div>
+    <button id="ana-reset" type="button" class="link mt-4 text-mute underline underline-offset-[3px]">Réinitialiser la progression</button>
   </dialog>
 
   <dialog id="ana-about" class="modal" closedby="any">
     <div class="flex items-center justify-between mb-4"><h2 class="font-medium">À propos</h2><form method="dialog"><button class="link size-8 -mr-2 text-[18px] leading-none" aria-label="Fermer">×</button></form></div>
     <div class="space-y-3">
-      <p>Ankitomy montre l'anatomie humaine en 3D : 198 os, plus de 350 muscles, les tendons, cartilages et dents. Cherche une structure en français pour la mettre en surbrillance et lire sa fiche.</p>
+      <p>Ankitomy montre l'anatomie humaine en 3D : 198 os, plus de 350 muscles, les tendons, cartilages et dents.</p>
+      <p><span class="font-medium">Apprendre</span> : une structure s'allume, devine son nom, puis dis si tu le savais. Tu commences par les 5 plus grosses ; quand tu les connais bien, les 5 suivantes arrivent. Ta progression reste dans ce navigateur.</p>
+      <p><span class="font-medium">Mode libre</span> : cherche une structure en français pour la voir et lire sa fiche.</p>
       <p class="text-mute">Glisser pour tourner, pincer ou molette pour zoomer.</p>
       <p class="text-mute">Les fiches sont générées automatiquement et n'ont pas été relues par un professionnel de santé : pour approfondir, suis le lien Wikipédia de chaque fiche.</p>
       <p class="text-mute">Modèle <a class="link underline" href="https://github.com/Charleeh/ecorche" target="_blank" rel="noopener">Écorché</a>, d'après BodyParts3D (© DBCLS, CC BY 4.0) et Z-Anatomy (Gauthier Kervyn), sous licence <a class="link underline" href="{{ static('anatomie/LICENSE-CC-BY-SA-4.0.txt') }}">CC BY-SA 4.0</a>.</p>

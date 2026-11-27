@@ -18,10 +18,13 @@
 
   <div id="ana-status" class="absolute inset-0 grid place-content-center text-mute pointer-events-none" role="status">Chargement du modèle…</div>
 
-  <div id="ana-selected" class="absolute inset-x-3 bottom-10 md:inset-x-auto md:left-5 md:bottom-12 hidden items-center gap-3 bg-paper/95 border border-carmine pl-4 pr-1 h-11 md:max-w-[420px]">
-    <span class="size-2 shrink-0 rounded-full bg-carmine"></span>
-    <span id="ana-name" class="min-w-0 flex-1 truncate"></span>
-    <button id="ana-clear" type="button" class="link size-9 shrink-0 text-[18px] leading-none" aria-label="Désélectionner">×</button>
+  <div id="ana-selected" class="absolute inset-x-3 bottom-10 md:inset-x-auto md:left-5 md:bottom-12 md:w-[420px] hidden flex-col bg-paper/95 border border-carmine">
+    <div class="flex items-center gap-3 pl-4 pr-1 h-11 shrink-0">
+      <span class="size-2 shrink-0 rounded-full bg-carmine"></span>
+      <span id="ana-name" class="min-w-0 flex-1 truncate font-medium"></span>
+      <button id="ana-clear" type="button" class="link size-9 shrink-0 text-[18px] leading-none" aria-label="Désélectionner">×</button>
+    </div>
+    <div id="ana-fiche" class="max-h-[36svh] md:max-h-[50svh] overflow-y-auto px-4 [&:not(:has(*))]:hidden"></div>
   </div>
 
   <p class="absolute inset-x-3 bottom-3 md:left-5 text-[10px] leading-tight text-mute pointer-events-none">

@@ -1,0 +1,10 @@
+{% if f %}
+<dl class="pb-3 space-y-2.5 border-t border-line pt-3">
+  <div><dt class="text-mute">Position</dt><dd>{{ f.L }}</dd></div>
+  <div><dt class="text-mute">{{ "Myologie" if s.kind == "muscle" else "Rôle" }}</dt><dd>{{ f.M }}</dd></div>
+  <div><dt class="text-mute">Pathologies fréquentes</dt><dd>{{ f.P }}</dd></div>
+  {% if f.wiki %}
+  <div><a class="link text-carmine underline underline-offset-[3px] decoration-carmine/30" href="https://fr.wikipedia.org/wiki/{{ f.wiki | replace(' ', '_') | urlencode }}" target="_blank" rel="noopener">Wikipédia : {{ f.wiki }} ↗</a></div>
+  {% endif %}
+</dl>
+{% endif %}

@@ -12,25 +12,38 @@
   if (!gl) return fail("WebGL n'est pas disponible sur ce navigateur.");
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // Rendu « dessin animé » : aplats par tissu, 3 bandes de lumière, contour encré (coque inversée).
   const VS = `#version 300 es
   layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec4 c;
-  uniform mat4 vp; out vec3 vp_, vn; out vec4 vc;
-  void main() { vec3 w = p * 0.0001; vp_ = w; vn = n; vc = c; gl_Position = vp * vec4(w, 1.0); }`;
+  uniform mat4 vp; uniform bool hull; uniform vec2 res; uniform float px; out vec3 vp_, vn; out vec4 vc;
+  void main() {
+    vec3 w = p * 0.0001; vp_ = w; vn = n; vc = c; gl_Position = vp * vec4(w, 1.0);
+    if (hull) {   // contour : face arrière poussée de px pixels le long de la normale à l'écran
+      vec2 d = (mat3(vp) * n).xy;
+      if (dot(d, d) > 1e-8) gl_Position.xy += normalize(d * res) / res * 2.0 * px * gl_Position.w;
+    }
+  }`;
   const FS = `#version 300 es
   precision highp float;
-  in vec3 vp_, vn; in vec4 vc; uniform vec3 eye; uniform int mode; out vec4 o;
-  const vec3 RED = vec3(0.80, 0.06, 0.18), PAPER = vec3(0.984, 0.984, 0.976);
+  in vec3 vp_, vn; in vec4 vc; uniform vec3 eye; uniform int mode, kind; uniform bool hull; out vec4 o;
+  const vec3 RED = vec3(0.86, 0.16, 0.26), PAPER = vec3(0.984, 0.984, 0.976), INK = vec3(0.45, 0.25, 0.24);
+  const vec3 MUSCLE = vec3(0.95, 0.55, 0.50), TENDON = vec3(0.96, 0.88, 0.76), BONE = vec3(0.97, 0.93, 0.83),
+             CART = vec3(0.78, 0.88, 0.93), WHITE = vec3(0.98, 0.97, 0.95);
   void main() {
     if (mode == 4) { o = vec4(0, 0, 0, 1); return; }          // passe de visibilité : le reste
     if (mode == 5) { o = vec4(1, 0, 0, 1); return; }          // passe de visibilité : la sélection
     if (mode == 3) { o = vec4(RED, 0.5); return; }           // rayons X
+    if (hull) { o = vec4(mode == 1 ? mix(INK, PAPER, 0.55) : INK, 1.0); return; }
     vec3 N = normalize(vn); if (!gl_FrontFacing) N = -N;
-    vec3 V = normalize(eye - vp_);
-    float d = max(dot(N, V), 0.0), s = pow(max(dot(N, V), 0.0), 24.0) * 0.12;
-    vec3 base = vc.rgb;
-    if (mode == 1) base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), PAPER, 0.45);  // le reste, estompé
-    if (mode == 2) base = RED * (0.45 + 0.55 * max(vc.r, max(vc.g, vc.b)));          // sélection (garde l'AO)
-    o = vec4(base * (0.42 + 0.58 * d) + s, 1.0);
+    vec3 V = normalize(eye - vp_), L = normalize(V + vec3(-0.35, 0.9, 0.0));
+    float d = dot(N, L), band = d > 0.45 ? 1.0 : d > 0.0 ? 0.84 : 0.7;
+    // muscle : rouge pâle, qui blanchit là où le modèle teinte le tendon (vert / rouge élevé)
+    vec3 base = kind == 0 ? mix(MUSCLE, TENDON, smoothstep(0.45, 0.8, vc.g / max(vc.r, 0.01)))
+              : kind == 1 ? BONE : kind == 2 ? CART : WHITE;
+    if (mode == 1) base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), PAPER, 0.5);   // le reste, estompé
+    if (mode == 2) base = RED;
+    float rim = smoothstep(0.62, 0.85, 1.0 - max(dot(N, V), 0.0)) * 0.12;            // liseré clair
+    o = vec4(base * band + rim, 1.0);
   }`;
   const sh = (type, src) => {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -40,7 +53,7 @@
   const prog = gl.createProgram();
   gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
   gl.linkProgram(prog); gl.useProgram(prog);
-  const U = n => gl.getUniformLocation(prog, n), uVP = U("vp"), uEye = U("eye"), uMode = U("mode");
+  const U = n => gl.getUniformLocation(prog, n), uVP = U("vp"), uEye = U("eye"), uMode = U("mode"), uKind = U("kind"), uHull = U("hull"), uRes = U("res"), uPx = U("px");
 
   // --- matrices (colonnes) ---
   const persp = (fy, a, n, f) => { const t = 1 / Math.tan(fy / 2); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; };
@@ -61,7 +74,13 @@
     return { t: [0, 0.88, 0], az: cam.az, el: 0.08, d: Math.max(1.0 / h, 0.5 / (h * a)) };
   };
   const eyeOf = c => [c.t[0] + c.d * Math.cos(c.el) * Math.sin(c.az), c.t[1] + c.d * Math.sin(c.el), c.t[2] + c.d * Math.cos(c.el) * Math.cos(c.az)];
-  const vpOf = (c, aspect) => mul(persp(FOV, aspect, Math.max(0.01, c.d * 0.02), c.d + 4), look(eyeOf(c), c.t));
+  // shift : décalage vertical de l'image (en NDC), pour garder la structure visible au-dessus de la fiche
+  const vpOf = (c, aspect, shift = 0) => {
+    const P = persp(FOV, aspect, Math.max(0.01, c.d * 0.02), c.d + 4); P[9] = -shift;
+    return mul(P, look(eyeOf(c), c.t));
+  };
+  const shiftOf = () => bar.classList.contains("hidden") || innerWidth >= 768 ? 0
+    : Math.min(0.9, (canvas.clientHeight - bar.getBoundingClientRect().top) / canvas.clientHeight);
 
   let meshes = [], byKey = new Map(), sel = [], dirty = true, anim = null;
 
@@ -70,8 +89,15 @@
     gl.clearColor(...(pick ? [0, 0, 0, 1] : [0.984, 0.984, 0.976, 1]));
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.disable(gl.BLEND);
-    gl.uniformMatrix4fv(uVP, false, vpOf(c, w / h)); gl.uniform3fv(uEye, eyeOf(c));
-    const one = (m, mode) => { gl.uniform1i(uMode, mode); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, m.io); };
+    gl.uniformMatrix4fv(uVP, false, vpOf(c, w / h, pick ? 0 : shiftOf())); gl.uniform3fv(uEye, eyeOf(c));
+    gl.uniform2f(uRes, w, h); gl.uniform1i(uHull, 0);
+    const one = (m, mode) => { gl.uniform1i(uMode, mode); gl.uniform1i(uKind, m.kind); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_SHORT, m.io); };
+    if (!pick) {   // contour d'abord : faces arrière gonflées, en encre
+      gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.uniform1i(uHull, 1);
+      gl.uniform1f(uPx, Math.max(0.8, h / 1000));
+      for (const m of meshes) one(m, sel.length && !sel.includes(m) ? 1 : 0);
+      gl.disable(gl.CULL_FACE); gl.uniform1i(uHull, 0);
+    }
     for (const m of meshes) if (!sel.includes(m)) one(m, pick ? 4 : sel.length ? 1 : 0);
     if (pick) { for (const m of sel) one(m, 5); return; }
     if (!sel.length) return;
@@ -122,10 +148,11 @@
     const a = canvas.clientWidth / canvas.clientHeight, fit = Math.sin(FOV / 2) * Math.min(1, a);
     const d = Math.max(0.8, (r / fit) * 1.3);
     label.textContent = text; bar.classList.replace("hidden", "flex");
+    htmx.ajax("GET", "/fiche?key=" + encodeURIComponent(keys[0]), { target: "#ana-fiche", swap: "innerHTML" }).then(() => { dirty = true; });
     fly(bestView(t, d)); dirty = true;
   }
   function clear() {
-    sel = []; bar.classList.replace("flex", "hidden"); fly(home()); dirty = true;
+    sel = []; bar.classList.replace("flex", "hidden"); document.getElementById("ana-fiche").replaceChildren(); fly(home()); dirty = true;
   }
 
   // --- interactions ---
@@ -207,7 +234,7 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, vb);
       attr(0, A.POSITION, 3, gl.SHORT, false); attr(1, A.NORMAL, 3, gl.BYTE, true); attr(2, A.COLOR_0, 4, gl.UNSIGNED_BYTE, true);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-      const m = { key: n.extras.name, vao, count: ia.count, io: g.bufferViews[ia.bufferView].byteOffset + (ia.byteOffset || 0),
+      const m = { key: n.extras.name, kind: { bone: 1, cartilage: 2, tooth: 3, eye: 3 }[n.extras.tissue] ?? 0, vao, count: ia.count, io: g.bufferViews[ia.bufferView].byteOffset + (ia.byteOffset || 0),
                   lo: pa.min.map(x => x * 1e-4), hi: pa.max.map(x => x * 1e-4) };
       meshes.push(m); byKey.set(m.key, m);
     }

@@ -36,3 +36,23 @@ def test_route_recherche_vide_et_sans_resultat(client):
     assert "ana-hit" not in client.get("/recherche", params={"q": "  "}).text
     r = client.get("/recherche", params={"q": "zzzz"})
     assert r.status_code == 200 and "Aucun résultat" in r.text
+
+
+def test_fiches_et_classement():
+    s = anatomie.structures()
+    fiches = anatomie.fiches()
+    assert {x["base"] for x in s} <= set(fiches)
+    assert all(f["L"] and f["M"] and f["P"] for f in fiches.values())
+    femur = next(x for x in s if x["key"] == "Left femur")
+    phalange = next(x for x in s if x["key"] == "Distal phalanx of left little toe")
+    assert femur["rank"] < 10 < 300 < phalange["rank"] and femur["volume"] > 100 > phalange["volume"]
+    gauche, droite = (next(x for x in s if x["key"] == k) for k in ("Left soleus", "Right soleus"))
+    assert gauche["rank"] == droite["rank"]
+
+
+def test_route_fiche(client):
+    r = client.get("/fiche", params={"key": "Left soleus"})
+    assert r.status_code == 200 and "Position" in r.text and "Myologie" in r.text and "Pathologies fréquentes" in r.text
+    assert "https://fr.wikipedia.org/wiki/" in r.text
+    assert "Rôle" in client.get("/fiche", params={"key": "Left femur"}).text
+    assert client.get("/fiche", params={"key": "nope"}).status_code == 404

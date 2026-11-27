@@ -7,11 +7,14 @@ import json
 import re
 import struct
 import unicodedata
+from array import array
 from functools import cache
+from pathlib import Path
 
 from app.web import STATIC
 
 GLB = STATIC / "anatomie/ecorche.glb"
+FICHES = Path(__file__).with_name("anatomie_fiches.json")   # {nom anglais sans côté: {L, M, P, wiki}}
 
 ORD = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
        "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12}
@@ -176,11 +179,32 @@ def fold(s: str) -> str:
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
 
 
+def volume(b: bytes, gltf: dict, mesh: int, start: int) -> float:
+    """Volume du maillage fermé en cm³ (somme des tétraèdres signés). Sert à classer, pas à afficher."""
+    pr = gltf["meshes"][mesh]["primitives"][0]
+    pa, ia = gltf["accessors"][pr["attributes"]["POSITION"]], gltf["accessors"][pr["indices"]]
+    pv, iv = gltf["bufferViews"][pa["bufferView"]], gltf["bufferViews"][ia["bufferView"]]
+    xyz = array("h", b[start + pv["byteOffset"]:start + pv["byteOffset"] + pv["byteLength"]])  # x, y, z, bourrage
+    x, y, z = xyz[0::4], xyz[1::4], xyz[2::4]
+    idx = array("H", b[start + iv["byteOffset"]:start + iv["byteOffset"] + ia["count"] * 2])
+    v = 0
+    for k in range(0, len(idx), 3):
+        i, j, m = idx[k], idx[k + 1], idx[k + 2]
+        v += x[i] * (y[j] * z[m] - z[j] * y[m]) - y[i] * (x[j] * z[m] - z[j] * x[m]) + z[i] * (x[j] * y[m] - y[j] * x[m])
+    return abs(v) / 6 * 1e-6   # unités du glb : 0,1 mm
+
+
+@cache
+def fiches() -> dict:
+    return json.loads(FICHES.read_text()) if FICHES.exists() else {}
+
+
 @cache
 def structures() -> list[dict]:
-    """Une entrée par mesh : clé (nom anglais du glb), nom français, nature, côté."""
+    """Une entrée par mesh : clé (nom anglais du glb), nom français, nature, côté, volume (cm³), rang d'apprentissage."""
     b = GLB.read_bytes()
-    gltf = json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])
+    jl = struct.unpack("<I", b[12:16])[0]
+    gltf = json.loads(b[20:20 + jl])
     out = []
     for n in gltf["nodes"]:
         if "mesh" not in n:
@@ -192,9 +216,21 @@ def structures() -> list[dict]:
         fr = french(base)
         fr = fr[0].upper() + fr[1:] + (" (2e partie)" if en.endswith("(2)") else "")
         kind = KIND_NAME.get(base) or KIND.get(e.get("tissue"), "muscle")
-        out.append({"key": en, "fr": fr, "kind": kind, "side": SIDE.get(e["side"], ""),
+        out.append({"key": en, "base": base, "fr": fr, "kind": kind, "side": SIDE.get(e["side"], ""),
+                    "volume": volume(b, gltf, n["mesh"], 28 + jl),
                     "fold": fold(f"{fr} {kind} {SIDE.get(e['side'], '')} {en}")})
+    # ordre d'apprentissage : du plus gros au plus petit (gauche et droite partagent un rang)
+    by_base = {}
+    for s in out:
+        by_base[s["base"]] = max(by_base.get(s["base"], 0), s["volume"])
+    order = sorted(by_base, key=by_base.get, reverse=True)
+    for s in out:
+        s["rank"] = order.index(s["base"]) + 1
     return out
+
+
+def by_key(key: str) -> dict | None:
+    return next((s for s in structures() if s["key"] == key), None)
 
 
 def search(q: str, limit: int = 40) -> list[dict]:
